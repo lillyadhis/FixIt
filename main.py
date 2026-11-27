@@ -1,1 +1,1 @@
-print("Welcome to FixIt!")
+print("Welcome to FixIt! Let's build.")
