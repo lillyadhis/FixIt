@@ -1,10 +1,11 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Depends
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+from app.database import get_db
+from app.models import Provider as ProviderModel
 
 app = FastAPI()
 
-providers = []
-next_provider_id = 1
 
 class Provider(BaseModel):
     name: str = Field(min_length=2)
@@ -30,77 +31,92 @@ def health_check():
     }
 
 @app.post("/providers")
-def create_provider(provider: Provider):
-    global next_provider_id
-
-    provider_id = next_provider_id
-
-    stored_provider = ProviderResponse(
-    id=provider_id,
+def create_provider(
+    provider: Provider,
+    db: Session = Depends(get_db)
+    ):
+    new_provider = ProviderModel(
     name=provider.name,
     phone=provider.phone,
     service=provider.service
 )
-
-    providers.append(stored_provider)
-
-    next_provider_id += 1
+    db.add(new_provider)
+    db.commit()
+    db.refresh(new_provider)
 
     return {
-        "message": "Provider registered successfully!",
-        "provider": stored_provider
-    }
+    "message": "Provider registered successfully!",
+    "provider": new_provider
+}
 
 @app.get("/providers")
-def get_providers():
-    return providers
+def get_providers(db: Session = Depends(get_db)):
+    return db.query(ProviderModel).all()
 
 @app.get("/providers/{provider_id}")
-def get_provider(provider_id: int):
-    for provider in providers:
-        if provider.id == provider_id:
-            return provider
+def get_provider(
+    provider_id: int,
+    db: Session = Depends(get_db)
+):
+    provider = db.query(ProviderModel).filter(
+        ProviderModel.id == provider_id
+    ).first()
 
-    raise HTTPException(
-    status_code=404,
-    detail="Provider not found"
-)
+    if provider is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Provider not found"
+        )
+
+    return provider
 
 @app.put("/providers/{provider_id}")
-def update_provider(provider_id: int, updated_provider: Provider):
-    for index, provider in enumerate(providers):
-        if provider.id == provider_id:
-            updated_provider_with_id = ProviderResponse(
-                id=provider_id,
-                name=updated_provider.name,
-                phone=updated_provider.phone,
-                service=updated_provider.service
-            )
+def update_provider(
+    provider_id: int,
+    updated_provider: Provider,
+    db: Session = Depends(get_db)
+):
+    provider = db.query(ProviderModel).filter(
+        ProviderModel.id == provider_id
+    ).first()
 
-            providers[index] = updated_provider_with_id
+    if provider is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Provider not found"
+        )
 
-            return {
-                "message": "Provider updated successfully!",
-                "provider": updated_provider_with_id
-            }
+    provider.name = updated_provider.name
+    provider.phone = updated_provider.phone
+    provider.service = updated_provider.service
 
-    raise HTTPException(
-        status_code=404,
-        detail="Provider not found"
-    )
+    db.commit()
+    db.refresh(provider)
+
+    return {
+        "message": "Provider updated successfully!",
+        "provider": provider
+    }
 
 @app.delete("/providers/{provider_id}")
-def delete_provider(provider_id: int):
-    for index, provider in enumerate(providers):
-        if provider.id == provider_id:
-            deleted_provider = providers.pop(index)
+def delete_provider(
+    provider_id: int,
+    db: Session = Depends(get_db)
+):
+    provider = db.query(ProviderModel).filter(
+        ProviderModel.id == provider_id
+    ).first()
 
-            return {
-                "message": "Provider deleted successfully!",
-                "provider": deleted_provider
-            }
+    if provider is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Provider not found"
+        )
 
-    raise HTTPException(
-        status_code=404,
-        detail="Provider not found"
-    )
+    db.delete(provider)
+    db.commit()
+
+    return {
+        "message": "Provider deleted successfully!",
+        "provider": provider
+    }
