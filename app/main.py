@@ -1,22 +1,10 @@
 from fastapi import FastAPI, HTTPException, Depends
-from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import Provider as ProviderModel
+from app.schemas import Provider, ProviderResponse, ProviderActionResponse
 
 app = FastAPI()
-
-
-class Provider(BaseModel):
-    name: str = Field(min_length=2)
-    phone: str
-    service: str
-
-class ProviderResponse(BaseModel):
-    id: int
-    name: str
-    phone: str
-    service: str
 
 
 @app.get("/")
@@ -30,7 +18,7 @@ def health_check():
         "application": "FixIt"
     }
 
-@app.post("/providers")
+@app.post("/providers", response_model=ProviderActionResponse)
 def create_provider(
     provider: Provider,
     db: Session = Depends(get_db)
@@ -49,11 +37,11 @@ def create_provider(
     "provider": new_provider
 }
 
-@app.get("/providers")
+@app.get("/providers", response_model=list[ProviderResponse])
 def get_providers(db: Session = Depends(get_db)):
     return db.query(ProviderModel).all()
 
-@app.get("/providers/{provider_id}")
+@app.get("/providers/{provider_id}", response_model=ProviderResponse)
 def get_provider(
     provider_id: int,
     db: Session = Depends(get_db)
@@ -70,7 +58,7 @@ def get_provider(
 
     return provider
 
-@app.put("/providers/{provider_id}")
+@app.put("/providers/{provider_id}", response_model=ProviderActionResponse)
 def update_provider(
     provider_id: int,
     updated_provider: Provider,
@@ -98,7 +86,7 @@ def update_provider(
         "provider": provider
     }
 
-@app.delete("/providers/{provider_id}")
+@app.delete("/providers/{provider_id}", response_model=ProviderActionResponse)
 def delete_provider(
     provider_id: int,
     db: Session = Depends(get_db)
@@ -120,3 +108,4 @@ def delete_provider(
         "message": "Provider deleted successfully!",
         "provider": provider
     }
+
