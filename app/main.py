@@ -1,10 +1,67 @@
 from fastapi import FastAPI, HTTPException, Depends
 from sqlalchemy.orm import Session
 from app.database import get_db
-from app.models import Provider as ProviderModel
-from app.schemas import Provider, ProviderResponse, ProviderActionResponse
+from app.models import Provider as ProviderModel, User as UserModel
+from app.schemas import(
+    Provider,
+    ProviderResponse,
+    ProviderActionResponse,
+    UserCreate,
+    UserResponse,
+    UserLogin,
+    TokenResponse
+)
+from app.security import hash_password, verify_password, create_access_token
+
 
 app = FastAPI()
+
+
+@app.post("/users/register", response_model=UserResponse)
+def register_user(user: UserCreate, db: Session = Depends(get_db)):
+    existing_user = db.query(UserModel).filter(
+      UserModel.email == user.email
+).first()
+
+    if existing_user:
+      raise HTTPException(
+        status_code=409,
+        detail="Email is already registered"
+    )
+
+    new_user = UserModel(
+        name=user.name,
+        email=user.email,
+        password_hash=hash_password(user.password)
+    )
+
+    db.add(new_user)
+    db.commit()
+    db.refresh(new_user)
+
+    return new_user
+
+@app.post("/users/login", response_model=TokenResponse)
+def login_user(user: UserLogin, db: Session = Depends(get_db)):
+
+    existing_user = db.query(UserModel).filter(
+        UserModel.email == user.email
+    ).first()
+
+    if not existing_user or not verify_password(
+        user.password, existing_user.password_hash
+    ):
+        raise HTTPException(
+            status_code=401,
+            detail="Incorrect email or password"
+        )
+
+    access_token = create_access_token(existing_user.id)
+
+    return {
+        "access_token": access_token,
+        "token_type": "bearer"
+    }
 
 
 @app.get("/")
