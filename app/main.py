@@ -11,7 +11,7 @@ from app.schemas import(
     UserLogin,
     TokenResponse
 )
-from app.security import hash_password, verify_password, create_access_token
+from app.security import hash_password, verify_password, create_access_token, get_current_user
 
 
 app = FastAPI()
@@ -62,6 +62,10 @@ def login_user(user: UserLogin, db: Session = Depends(get_db)):
         "access_token": access_token,
         "token_type": "bearer"
     }
+
+@app.get("/users/me", response_model=UserResponse)
+def read_users_me(current_user: UserModel = Depends(get_current_user)):
+    return current_user
 
 
 @app.get("/")
