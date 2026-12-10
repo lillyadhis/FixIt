@@ -82,13 +82,15 @@ def health_check():
 @app.post("/providers", response_model=ProviderActionResponse)
 def create_provider(
     provider: Provider,
-    db: Session = Depends(get_db)
-    ):
+    db: Session = Depends(get_db),
+    current_user: UserModel = Depends(get_current_user)
+):
     new_provider = ProviderModel(
-    name=provider.name,
-    phone=provider.phone,
-    service=provider.service
-)
+      user_id=current_user.id,
+      name=provider.name,
+      phone=provider.phone,
+      service=provider.service
+    )
     db.add(new_provider)
     db.commit()
     db.refresh(new_provider)
@@ -96,7 +98,7 @@ def create_provider(
     return {
     "message": "Provider registered successfully!",
     "provider": new_provider
-}
+    }
 
 @app.get("/providers", response_model=list[ProviderResponse])
 def get_providers(db: Session = Depends(get_db)):
@@ -123,7 +125,8 @@ def get_provider(
 def update_provider(
     provider_id: int,
     updated_provider: Provider,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: UserModel = Depends(get_current_user)
 ):
     provider = db.query(ProviderModel).filter(
         ProviderModel.id == provider_id
@@ -133,6 +136,11 @@ def update_provider(
         raise HTTPException(
             status_code=404,
             detail="Provider not found"
+        )
+    if provider.user_id != current_user.id:
+        raise HTTPException(
+            status_code=403,
+            detail="You are not allowed to update this provider profile"
         )
 
     provider.name = updated_provider.name
@@ -150,7 +158,8 @@ def update_provider(
 @app.delete("/providers/{provider_id}", response_model=ProviderActionResponse)
 def delete_provider(
     provider_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: UserModel = Depends(get_current_user)
 ):
     provider = db.query(ProviderModel).filter(
         ProviderModel.id == provider_id
@@ -160,6 +169,11 @@ def delete_provider(
         raise HTTPException(
             status_code=404,
             detail="Provider not found"
+        )
+    if provider.user_id != current_user.id:
+        raise HTTPException(
+            status_code=403,
+            detail="You are not allowed to delete this provider profile"
         )
 
     db.delete(provider)

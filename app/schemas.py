@@ -31,7 +31,6 @@ class Provider(BaseModel):
 class ProviderResponse(BaseModel):
     id: int
     name: str
-    phone: str
     service: str
 
 
