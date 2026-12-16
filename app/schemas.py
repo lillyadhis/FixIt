@@ -37,3 +37,19 @@ class ProviderResponse(BaseModel):
 class ProviderActionResponse(BaseModel):
     message: str
     provider: ProviderResponse
+
+class ServiceRequestCreate(BaseModel):
+    provider_id: int
+    description: str = Field(min_length=10)
+
+class ServiceRequestResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    provider_id: int
+    description: str
+    status: str
+    reason: str | None
+
+class ServiceRequestCancel(BaseModel):
+    reason: str = Field(min_length=5)

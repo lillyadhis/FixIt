@@ -1,7 +1,7 @@
 from fastapi import FastAPI, HTTPException, Depends
 from sqlalchemy.orm import Session
 from app.database import get_db
-from app.models import Provider as ProviderModel, User as UserModel
+from app.models import Provider as ProviderModel, User as UserModel, ServiceRequest as ServiceRequestModel
 from app.schemas import(
     Provider,
     ProviderResponse,
@@ -9,7 +9,10 @@ from app.schemas import(
     UserCreate,
     UserResponse,
     UserLogin,
-    TokenResponse
+    TokenResponse,
+    ServiceRequestCreate,
+    ServiceRequestResponse,
+    ServiceRequestCancel
 )
 from app.security import hash_password, verify_password, create_access_token, get_current_user
 
@@ -184,3 +187,85 @@ def delete_provider(
         "provider": provider
     }
 
+@app.post("/service-requests", response_model=ServiceRequestResponse)
+def create_service_request(
+    request: ServiceRequestCreate,
+    db: Session = Depends(get_db),
+    current_user: UserModel = Depends(get_current_user)
+):
+    provider = db.query(ProviderModel).filter(
+        ProviderModel.id == request.provider_id
+    ).first()
+
+    if provider is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Provider not found"
+        )
+
+    if provider.user_id == current_user.id:
+        raise HTTPException(
+        status_code=400,
+        detail="You cannot request services from your own provider profile."
+        )
+
+    new_request = ServiceRequestModel(
+        customer_id=current_user.id,
+        provider_id=request.provider_id,
+        description=request.description,
+        status="pending"
+    )
+
+    db.add(new_request)
+    db.commit()
+    db.refresh(new_request)
+
+    return new_request
+
+@app.get("/service-requests", response_model=list[ServiceRequestResponse])
+def get_my_service_requests(
+    db: Session = Depends(get_db),
+    current_user: UserModel = Depends(get_current_user)
+):
+    requests = db.query(ServiceRequestModel).filter(
+        ServiceRequestModel.customer_id == current_user.id
+    ).all()
+
+    return requests
+
+@app.patch("/service-requests/{request_id}/cancel", response_model=ServiceRequestResponse)
+def cancel_service_request(
+    request_id: int,
+    cancellation: ServiceRequestCancel,
+    db: Session = Depends(get_db),
+    current_user: UserModel = Depends(get_current_user)
+):
+    service_request = db.query(ServiceRequestModel).filter(
+        ServiceRequestModel.id == request_id
+    ).first()
+
+    if service_request is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Service request not found"
+        )
+
+    if service_request.customer_id != current_user.id:
+        raise HTTPException(
+            status_code=403,
+            detail="You are not allowed to cancel this service request"
+        )
+
+    if service_request.status != "pending":
+        raise HTTPException(
+            status_code=400,
+            detail="Only pending service requests can be cancelled"
+        )
+
+    service_request.status = "cancelled"
+    service_request.reason = cancellation.reason
+
+    db.commit()
+    db.refresh(service_request)
+
+    return service_request
