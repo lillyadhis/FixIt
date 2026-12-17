@@ -53,3 +53,6 @@ class ServiceRequestResponse(BaseModel):
 
 class ServiceRequestCancel(BaseModel):
     reason: str = Field(min_length=5)
+
+class ServiceRequestReject(BaseModel):
+    reason: str = Field(min_length=5)

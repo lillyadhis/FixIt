@@ -12,7 +12,8 @@ from app.schemas import(
     TokenResponse,
     ServiceRequestCreate,
     ServiceRequestResponse,
-    ServiceRequestCancel
+    ServiceRequestCancel,
+    ServiceRequestReject
 )
 from app.security import hash_password, verify_password, create_access_token, get_current_user
 
@@ -232,6 +233,212 @@ def get_my_service_requests(
     ).all()
 
     return requests
+
+@app.get("/provider/service-requests", response_model=list[ServiceRequestResponse])
+def get_provider_service_requests(
+    db: Session = Depends(get_db),
+    current_user: UserModel = Depends(get_current_user)
+):
+    provider = db.query(ProviderModel).filter(
+        ProviderModel.user_id == current_user.id
+    ).first()
+
+    if provider is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Provider profile not found"
+        )
+    requests = db.query(ServiceRequestModel).filter(
+        ServiceRequestModel.provider_id == provider.id
+    ).all()
+
+    return requests
+
+@app.patch(
+    "/provider/service-requests/{request_id}/accept",
+    response_model=ServiceRequestResponse
+)
+def accept_service_request(
+    request_id: int,
+    db: Session = Depends(get_db),
+    current_user: UserModel = Depends(get_current_user)
+):
+    provider = db.query(ProviderModel).filter(
+        ProviderModel.user_id == current_user.id
+    ).first()
+
+    if provider is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Provider profile not found"
+        )
+
+    service_request = db.query(ServiceRequestModel).filter(
+        ServiceRequestModel.id == request_id
+    ).first()
+
+    if service_request is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Service request not found"
+        )
+
+    if service_request.provider_id != provider.id:
+        raise HTTPException(
+            status_code=403,
+            detail="You are not allowed to manage this request"
+        )
+
+    if service_request.status != "pending":
+        raise HTTPException(
+            status_code=400,
+            detail="Only pending requests can be accepted"
+        )
+
+    service_request.status = "accepted"
+
+    db.commit()
+    db.refresh(service_request)
+
+    return service_request
+
+@app.patch(
+    "/provider/service-requests/{request_id}/reject",
+    response_model=ServiceRequestResponse
+)
+def reject_service_request(
+    request_id: int,
+    rejection: ServiceRequestReject,
+    db: Session = Depends(get_db),
+    current_user: UserModel = Depends(get_current_user)
+):
+    provider = db.query(ProviderModel).filter(
+        ProviderModel.user_id == current_user.id
+    ).first()
+
+    if provider is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Provider profile not found"
+        )
+
+    service_request = db.query(ServiceRequestModel).filter(
+        ServiceRequestModel.id == request_id
+    ).first()
+
+    if service_request is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Service request not found"
+        )
+
+    if service_request.provider_id != provider.id:
+        raise HTTPException(
+            status_code=403,
+            detail="You are not allowed to manage this request"
+        )
+
+    if service_request.status != "pending":
+        raise HTTPException(
+            status_code=400,
+            detail="Only pending requests can be rejected"
+        )
+
+    service_request.status = "rejected"
+    service_request.reason = rejection.reason
+
+    db.commit()
+    db.refresh(service_request)
+
+    return service_request
+
+@app.patch(
+    "/provider/service-requests/{request_id}/start",
+    response_model=ServiceRequestResponse
+)
+def start_service_request(
+    request_id: int,
+    db: Session = Depends(get_db),
+    current_user: UserModel = Depends(get_current_user)
+):
+    provider = db.query(ProviderModel).filter(
+        ProviderModel.user_id == current_user.id
+    ).first()
+
+    if provider is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Provider profile not found"
+        )
+    service_request = db.query(ServiceRequestModel).filter(
+        ServiceRequestModel.id == request_id
+    ).first()
+
+    if service_request is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Service request not found"
+        )
+    if service_request.provider_id != provider.id:
+        raise HTTPException(
+            status_code=403,
+            detail="You are not allowed to manage this request"
+        )
+    if service_request.status != "accepted":
+        raise HTTPException(
+            status_code=400,
+            detail="Only accepted requests can be moved to in progress"
+        )
+    service_request.status = "in_progress"
+
+    db.commit()
+    db.refresh(service_request)
+
+    return service_request
+
+@app.patch(
+    "/provider/service-requests/{request_id}/complete",
+    response_model=ServiceRequestResponse
+)
+def complete_service_request(
+    request_id: int,
+    db: Session = Depends(get_db),
+    current_user: UserModel = Depends(get_current_user)
+):
+    provider = db.query(ProviderModel).filter(
+        ProviderModel.user_id == current_user.id
+    ).first()
+
+    if provider is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Provider profile not found"
+        )
+    service_request = db.query(ServiceRequestModel).filter(
+        ServiceRequestModel.id == request_id
+    ).first()
+
+    if service_request is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Service request not found"
+        )
+    if service_request.provider_id != provider.id:
+        raise HTTPException(
+            status_code=403,
+            detail="You are not allowed to manage this request"
+        )
+    if service_request.status != "in_progress":
+        raise HTTPException(
+            status_code=400,
+            detail="Only in-progress requests can be marked as completed"
+        )
+    service_request.status = "completed"
+
+    db.commit()
+    db.refresh(service_request)
+
+    return service_request
 
 @app.patch("/service-requests/{request_id}/cancel", response_model=ServiceRequestResponse)
 def cancel_service_request(
