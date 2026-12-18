@@ -1,4 +1,5 @@
 from pydantic import BaseModel, Field, ConfigDict
+from datetime import datetime
 
 class UserCreate(BaseModel):
     name: str = Field(min_length=2)
@@ -32,6 +33,8 @@ class ProviderResponse(BaseModel):
     id: int
     name: str
     service: str
+    average_rating: float = 0.0
+    total_reviews: int = 0
 
 
 class ProviderActionResponse(BaseModel):
@@ -56,3 +59,20 @@ class ServiceRequestCancel(BaseModel):
 
 class ServiceRequestReject(BaseModel):
     reason: str = Field(min_length=5)
+
+class ReviewCreate(BaseModel):
+    service_request_id: int
+    rating: int = Field(ge=1, le=5)
+    comment: str | None = None
+
+class ReviewResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    service_request_id: int
+    rating: int
+    comment: str | None
+    created_at: datetime
+
+class ReviewWithProviderResponse(ReviewResponse):
+    provider_id: int

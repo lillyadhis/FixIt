@@ -1,4 +1,6 @@
-from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey, func
+from sqlalchemy import (
+    Column, Integer, String, Text, DateTime,
+    ForeignKey, func, UniqueConstraint, CheckConstraint )
 from sqlalchemy.orm import declarative_base
 
 Base = declarative_base()
@@ -48,4 +50,32 @@ class ServiceRequest(Base):
         server_default=func.now(),
         onupdate=func.now(),
         nullable=False
+    )
+
+class Review(Base):
+    __tablename__ = "reviews"
+
+    id = Column(Integer, primary_key=True)
+
+    service_request_id = Column(
+        Integer,
+        ForeignKey("service_requests.id"),
+        nullable=False,
+        unique=True
+    )
+
+    rating = Column(Integer, nullable=False)
+    comment = Column(Text, nullable=True)
+
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "rating >= 1 AND rating <= 5",
+            name="check_review_rating"
+        ),
     )

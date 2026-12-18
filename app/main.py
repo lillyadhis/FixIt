@@ -1,7 +1,12 @@
 from fastapi import FastAPI, HTTPException, Depends
 from sqlalchemy.orm import Session
 from app.database import get_db
-from app.models import Provider as ProviderModel, User as UserModel, ServiceRequest as ServiceRequestModel
+from app.models import (
+    Provider as ProviderModel,
+    User as UserModel,
+    ServiceRequest as ServiceRequestModel,
+    Review as ReviewModel
+)
 from app.schemas import(
     Provider,
     ProviderResponse,
@@ -13,9 +18,12 @@ from app.schemas import(
     ServiceRequestCreate,
     ServiceRequestResponse,
     ServiceRequestCancel,
-    ServiceRequestReject
+    ServiceRequestReject,
+    ReviewCreate,
+    ReviewWithProviderResponse
 )
 from app.security import hash_password, verify_password, create_access_token, get_current_user
+from sqlalchemy import func
 
 
 app = FastAPI()
@@ -106,7 +114,37 @@ def create_provider(
 
 @app.get("/providers", response_model=list[ProviderResponse])
 def get_providers(db: Session = Depends(get_db)):
-    return db.query(ProviderModel).all()
+    providers = db.query(ProviderModel).all()
+
+    results = []
+
+    for provider in providers:
+        average_rating = db.query(
+            func.avg(ReviewModel.rating)
+        ).join(
+            ServiceRequestModel,
+            ReviewModel.service_request_id == ServiceRequestModel.id
+        ).filter(
+            ServiceRequestModel.provider_id == provider.id
+        ).scalar()
+
+        total_reviews = db.query(ReviewModel).join(
+            ServiceRequestModel,
+            ReviewModel.service_request_id == ServiceRequestModel.id
+        ).filter(
+            ServiceRequestModel.provider_id == provider.id
+        ).count()
+
+        results.append({
+            "id": provider.id,
+            "name": provider.name,
+            "service": provider.service,
+            "average_rating": round(float(average_rating), 2)
+                if average_rating is not None else 0.0,
+            "total_reviews": total_reviews
+        })
+
+    return results
 
 @app.get("/providers/{provider_id}", response_model=ProviderResponse)
 def get_provider(
@@ -123,7 +161,30 @@ def get_provider(
             detail="Provider not found"
         )
 
-    return provider
+    average_rating = db.query(
+        func.avg(ReviewModel.rating)
+    ).join(
+        ServiceRequestModel,
+        ReviewModel.service_request_id == ServiceRequestModel.id
+    ).filter(
+        ServiceRequestModel.provider_id == provider_id
+    ).scalar()
+
+    total_reviews = db.query(ReviewModel).join(
+        ServiceRequestModel,
+        ReviewModel.service_request_id == ServiceRequestModel.id
+    ).filter(
+        ServiceRequestModel.provider_id == provider_id
+    ).count()
+
+    return {
+        "id": provider.id,
+        "name": provider.name,
+        "service": provider.service,
+        "average_rating": round(float(average_rating), 2)
+            if average_rating is not None else 0.0,
+        "total_reviews": total_reviews
+    }
 
 @app.put("/providers/{provider_id}", response_model=ProviderActionResponse)
 def update_provider(
@@ -476,3 +537,101 @@ def cancel_service_request(
     db.refresh(service_request)
 
     return service_request
+
+@app.post(
+    "/service-requests/{request_id}/review",
+    response_model=ReviewWithProviderResponse
+)
+def create_review(
+    request_id: int,
+    review: ReviewCreate,
+    db: Session = Depends(get_db),
+    current_user: UserModel = Depends(get_current_user)
+):
+    service_request = db.query(ServiceRequestModel).filter(
+        ServiceRequestModel.id == request_id
+    ).first()
+
+    if service_request is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Service request not found"
+        )
+
+    if service_request.customer_id != current_user.id:
+        raise HTTPException(
+            status_code=403,
+            detail="You are not allowed to review this service request"
+        )
+
+    if service_request.status != "completed":
+        raise HTTPException(
+            status_code=400,
+            detail="Only completed service requests can be reviewed"
+        )
+
+    existing_review = db.query(ReviewModel).filter(
+        ReviewModel.service_request_id == request_id
+    ).first()
+
+    if existing_review:
+        raise HTTPException(
+            status_code=409,
+            detail="This service request has already been reviewed"
+        )
+
+    new_review = ReviewModel(
+        service_request_id=request_id,
+        rating=review.rating,
+        comment=review.comment
+    )
+
+    db.add(new_review)
+    db.commit()
+    db.refresh(new_review)
+
+    return {
+        "id": new_review.id,
+        "service_request_id": new_review.service_request_id,
+        "rating": new_review.rating,
+        "comment": new_review.comment,
+        "created_at": new_review.created_at,
+        "provider_id": service_request.provider_id
+    }
+
+@app.get(
+    "/providers/{provider_id}/reviews",
+    response_model=list[ReviewWithProviderResponse]
+)
+def get_provider_reviews(
+    provider_id: int,
+    db: Session = Depends(get_db)
+):
+    provider = db.query(ProviderModel).filter(
+        ProviderModel.id == provider_id
+    ).first()
+
+    if provider is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Provider not found"
+        )
+
+    reviews = db.query(ReviewModel).join(
+        ServiceRequestModel,
+        ReviewModel.service_request_id == ServiceRequestModel.id
+    ).filter(
+        ServiceRequestModel.provider_id == provider_id
+    ).all()
+
+    return [
+        {
+            "id": review.id,
+            "service_request_id": review.service_request_id,
+            "rating": review.rating,
+            "comment": review.comment,
+            "created_at": review.created_at,
+            "provider_id": provider_id
+        }
+        for review in reviews
+    ]
