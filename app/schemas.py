@@ -76,3 +76,7 @@ class ReviewResponse(BaseModel):
 
 class ReviewWithProviderResponse(ReviewResponse):
     provider_id: int
+
+class ProviderContactResponse(BaseModel):
+    name: str
+    phone: str

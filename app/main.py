@@ -20,7 +20,8 @@ from app.schemas import(
     ServiceRequestCancel,
     ServiceRequestReject,
     ReviewCreate,
-    ReviewWithProviderResponse
+    ReviewWithProviderResponse,
+    ProviderContactResponse
 )
 from app.security import hash_password, verify_password, create_access_token, get_current_user
 from sqlalchemy import func
@@ -295,6 +296,52 @@ def get_my_service_requests(
 
     return requests
 
+@app.get(
+    "/service-requests/{request_id}/provider-contact",
+    response_model=ProviderContactResponse
+)
+def get_provider_contact(
+    request_id: int,
+    db: Session = Depends(get_db),
+    current_user: UserModel = Depends(get_current_user)
+):
+    service_request = db.query(ServiceRequestModel).filter(
+        ServiceRequestModel.id == request_id
+    ).first()
+
+    if service_request is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Service request not found"
+        )
+
+    if service_request.customer_id != current_user.id:
+        raise HTTPException(
+            status_code=403,
+            detail="You are not allowed to view this provider's contact"
+        )
+
+    if service_request.status not in ["accepted", "in_progress", "completed"]:
+        raise HTTPException(
+            status_code=403,
+            detail="Provider contact is available only after acceptance"
+        )
+
+    provider = db.query(ProviderModel).filter(
+        ProviderModel.id == service_request.provider_id
+    ).first()
+
+    if provider is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Provider not found"
+        )
+
+    return ProviderContactResponse(
+        name=provider.name,
+        phone=provider.phone
+    )
+
 @app.get("/provider/service-requests", response_model=list[ServiceRequestResponse])
 def get_provider_service_requests(
     db: Session = Depends(get_db),
@@ -495,6 +542,53 @@ def complete_service_request(
             detail="Only in-progress requests can be marked as completed"
         )
     service_request.status = "completed"
+
+    db.commit()
+    db.refresh(service_request)
+
+    return service_request
+
+@app.patch("/provider/service-requests/{request_id}/cancel", response_model=ServiceRequestResponse)
+def provider_cancel_service_request(
+    request_id: int,
+    cancellation: ServiceRequestCancel,
+    db: Session = Depends(get_db),
+    current_user: UserModel = Depends(get_current_user)
+):
+    provider = db.query(ProviderModel).filter(
+        ProviderModel.user_id == current_user.id
+    ).first()
+
+    if provider is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Provider profile not found"
+        )
+
+    service_request = db.query(ServiceRequestModel).filter(
+        ServiceRequestModel.id == request_id
+    ).first()
+
+    if service_request is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Service request not found"
+        )
+
+    if service_request.provider_id != provider.id:
+        raise HTTPException(
+            status_code=403,
+            detail="You are not allowed to cancel this service request"
+        )
+
+    if service_request.status != "accepted":
+        raise HTTPException(
+            status_code=400,
+            detail="Only accepted service requests can be cancelled"
+        )
+
+    service_request.status = "cancelled"
+    service_request.reason = cancellation.reason
 
     db.commit()
     db.refresh(service_request)
